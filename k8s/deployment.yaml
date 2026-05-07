@@ -1,0 +1,79 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: production-node-app
+  namespace: prod-app
+  labels:
+    app: production-node-app
+    version: "1.0.0"
+spec:
+  replicas: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0   # Zero-downtime rolling updates
+  selector:
+    matchLabels:
+      app: production-node-app
+  template:
+    metadata:
+      labels:
+        app: production-node-app
+    spec:
+      # Graceful termination
+      terminationGracePeriodSeconds: 30
+
+      # Security context for pod
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        fsGroup: 1000
+
+      containers:
+        - name: production-node-app
+          image: <your-dockerhub-username>/production-node-app:latest  # <-- UPDATE
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 8080
+
+          # Load config from ConfigMap
+          envFrom:
+            - configMapRef:
+                name: prod-node-config
+
+          # Resource limits
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "500m"
+              memory: "256Mi"
+
+          # Liveness probe — restarts container if app is stuck
+          livenessProbe:
+            httpGet:
+              path: /api/v1/health/live
+              port: 8080
+            initialDelaySeconds: 15
+            periodSeconds: 20
+            failureThreshold: 3
+
+          # Readiness probe — removes pod from LB if not ready
+          readinessProbe:
+            httpGet:
+              path: /api/v1/health/ready
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            failureThreshold: 3
+
+          # Container security
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: false
+            capabilities:
+              drop: ["ALL"]
+
+      restartPolicy: Always
